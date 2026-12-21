@@ -85,7 +85,7 @@ main.wrap{padding:28px 16px 64px}
 .card.win{border-color:var(--gold)}
 .card .v{font-family:'Cormorant Garamond',serif;font-size:28px;font-weight:600;line-height:1.1}
 .pill{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:20px;background:var(--line)}
-.pill.Fechado{background:var(--ok);color:var(--bg)}.pill.Favorito{background:var(--gold);color:var(--bg)}.pill.Descartado{opacity:.6;text-decoration:line-through}
+.pill.Fechado{background:var(--ok);color:var(--bg)}.pill.Favorito{background:var(--gold);color:var(--bg)}.pill.Descartado{opacity:.6;text-decoration:line-through}.pill.Arquivado{opacity:.55}
 .card p{margin:0;font-size:14px;white-space:pre-line}
 .card button{align-self:flex-start;margin-top:auto}
 table{width:100%;border-collapse:collapse;font-size:15px}
@@ -127,7 +127,7 @@ td button{min-height:36px;padding:0 10px}
 <script>
 {
 const S={cfg:{},cats:[],forn:[],pags:[],tars:[],datas:[]};
-const STATUS=['Cotando','Favorito','Fechado','Descartado'];
+const STATUS=['Cotando','Favorito','Fechado','Descartado','Arquivado'],LBL={Fechado:'Aprovado'},lbl=x=>LBL[x]||x;let verArq={};
 let cat='';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -187,20 +187,21 @@ painel(){
 },
 fornecedores(){
   const cats=byOrd(S.cats);
-  const chips=`<button data-cat="" aria-pressed="${!cat}">Todas</button>`+cats.map(c=>`<button data-cat="${esc(c.id)}" aria-pressed="${cat===c.id}">${esc(c.nome)} <span class="mut">${S.forn.filter(f=>f.cat===c.id).length||''}</span></button>`).join('');
+  const chips=`<button data-cat="" aria-pressed="${!cat}">Todas</button>`+cats.map(c=>`<button data-cat="${esc(c.id)}" aria-pressed="${cat===c.id}">${esc(c.nome)} <span class="mut">${S.forn.filter(f=>f.cat===c.id&&f.status!=='Arquivado').length||''}</span></button>`).join('');
   const groups=(cat?cats.filter(c=>c.id===cat):[...cats,{id:'',nome:'Sem categoria'}]).map(c=>{
-    const fs=S.forn.filter(f=>c.id?f.cat===c.id:!cats.some(x=>x.id===f.cat));if(!fs.length)return c.id&&cat?'<div class="empty">Nenhum fornecedor nesta categoria ainda.</div>':'';
-    const vivos=fs.filter(f=>f.status!=='Descartado'&&num(f.valor)),min=vivos.length>1?Math.min(...vivos.map(f=>num(f.valor))):null;
-    const R={Fechado:0,Favorito:1,Cotando:2,Descartado:3},ord=[...fs].sort((a,b)=>(R[a.status]??2)-(R[b.status]??2)||num(a.valor)-num(b.valor));
-    return `<div class="bar" style="margin:8px 0 0"><h3>${esc(c.nome)}</h3>${c.previsto?`<span class="mut">Previsto ${brl(c.previsto)}</span>`:''}</div><div class="cards">${ord.map(f=>{
+    const todos=S.forn.filter(f=>c.id?f.cat===c.id:!cats.some(x=>x.id===f.cat)),arq=todos.filter(f=>f.status==='Arquivado'),aprov=todos.find(f=>f.status==='Fechado');
+    const fs=verArq[c.id]?todos:todos.filter(f=>f.status!=='Arquivado');if(!todos.length)return c.id&&cat?'<div class="empty">Nenhum fornecedor nesta categoria ainda.</div>':'';
+    const vivos=fs.filter(f=>f.status!=='Descartado'&&f.status!=='Arquivado'&&num(f.valor)),min=vivos.length>1?Math.min(...vivos.map(f=>num(f.valor))):null;
+    const R={Fechado:0,Favorito:1,Cotando:2,Descartado:3,Arquivado:4},ord=[...fs].sort((a,b)=>(R[a.status]??2)-(R[b.status]??2)||num(a.valor)-num(b.valor));
+    return `<div class="bar" style="margin:8px 0 0"><h3>${esc(c.nome)}</h3>${c.previsto?`<span class="mut">Previsto ${brl(c.previsto)}</span>`:''}</div>${aprov?`<p class="ok" style="margin:4px 0 0;font-size:14px;font-weight:600">Orçamento aprovado: ${esc(aprov.nome)}</p>`:''}${arq.length?`<button data-arq="${esc(c.id)}" style="margin-top:8px;min-height:36px">${verArq[c.id]?'Esconder':'Ver'} ${arq.length} arquivado(s)</button>`:''}<div class="cards">${ord.map(f=>{
       const dif=num(c.previsto)&&num(f.valor)?num(f.valor)-num(c.previsto):null;
-      return `<div class="card${f.status==='Fechado'?' win':''}"><div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><b>${esc(f.nome)}</b><span class="pill ${esc(f.status)}">${esc(f.status||'Cotando')}</span></div>
+      return `<div class="card${f.status==='Fechado'?' win':''}"><div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><b>${esc(f.nome)}</b><span class="pill ${esc(f.status)}">${esc(lbl(f.status||'Cotando'))}</span></div>
       <div class="v">${num(f.valor)?brl(f.valor):'<span class="mut" style="font-size:18px">Sem valor</span>'}</div>
-      ${min!=null&&num(f.valor)===min&&f.status!=='Descartado'?'<span class="gold" style="font-size:13px;font-weight:600">Menor preço da categoria</span>':''}
+      ${min!=null&&num(f.valor)===min&&f.status!=='Descartado'&&f.status!=='Arquivado'?'<span class="gold" style="font-size:13px;font-weight:600">Menor preço da categoria</span>':''}
       ${dif!=null?`<span style="font-size:13px" class="${dif>0?'bad':'ok'}">${dif>0?brl(dif)+' acima':brl(-dif)+' abaixo'} do previsto</span>`:''}
       ${f.nota?`<span aria-label="Nota ${esc(f.nota)} de 5" class="gold">${'★'.repeat(num(f.nota))}${'☆'.repeat(5-num(f.nota))}</span>`:''}
       ${f.contato?`<p class="mut">${esc(f.contato)}</p>`:''}${f.inclui?`<p><b>Inclui:</b> ${esc(f.inclui)}</p>`:''}${f.obs?`<p class="mut">${esc(f.obs)}</p>`:''}
-      <button data-edit="forn" data-id="${esc(f.id)}">Editar</button></div>`}).join('')}</div>`}).join('');
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto"><button data-edit="forn" data-id="${esc(f.id)}">Editar</button>${f.status==='Fechado'?`<button data-desaprovar="${esc(f.id)}">Desfazer aprovação</button>`:f.status==='Arquivado'?`<button data-desarq="${esc(f.id)}">Desarquivar</button>`:`<button class="pri" data-aprovar="${esc(f.id)}">Aprovar orçamento</button>`}</div></div>`}).join('')}</div>`}).join('');
   return `<div class="bar"><h2>Fornecedores</h2><button class="pri" data-edit="forn" data-new="1">Adicionar fornecedor</button></div><div class="chips">${chips}</div>${groups||'<div class="empty">Nenhum fornecedor cadastrado ainda.</div>'}`;
 },
 orcamento(){
@@ -261,7 +262,7 @@ function openForm(k,id,pre){
   $('#shB').innerHTML=fields.map(([f,l,ty,req,opts])=>{const v=o[f]??(f==='cat'&&cat?cat:'');const n=`f_${f}`;
     if(ty==='check')return `<label class="chk"><input type="checkbox" id="${n}" ${v?'checked':''}>${l}</label>`;
     if(ty==='textarea')return `<label>${l}<textarea id="${n}" rows="3">${esc(v)}</textarea></label>`;
-    if(ty==='select'||ty==='cat'||ty==='forn'){const list=ty==='cat'?[['','Sem categoria'],...byOrd(S.cats).map(c=>[c.id,c.nome])]:ty==='forn'?[['','Nenhum'],...S.forn.map(f=>[f.id,f.nome+' ('+catName(f.cat)+')'])]:(Array.isArray(req)?req:opts||[]).map(x=>[x,x||'—']);
+    if(ty==='select'||ty==='cat'||ty==='forn'){const list=ty==='cat'?[['','Sem categoria'],...byOrd(S.cats).map(c=>[c.id,c.nome])]:ty==='forn'?[['','Nenhum'],...S.forn.map(f=>[f.id,f.nome+' ('+catName(f.cat)+')'])]:(Array.isArray(req)?req:opts||[]).map(x=>[x,lbl(x)||'—']);
       return `<label>${l}<select id="${n}">${list.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`}
     return `<label>${l}<input id="${n}" type="${ty}" ${ty==='number'?'inputmode="decimal" step="any"':''} ${req?'required':''} value="${esc(v)}"></label>`}).join('');
   $('#sheet').classList.add('on');$('#shB').querySelector('input,select,textarea')?.focus();
@@ -341,6 +342,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if('cat' in b.dataset){cat=b.dataset.cat;render();return}
   if(b.dataset.oficial){const d=S.datas.find(x=>x.id===b.dataset.oficial);if(d){upsert('cfg',null,{...S.cfg,data:d.data,local:d.local||S.cfg.local||''});toast('Data oficial definida!')}}
   if(b.dataset.q!=null){draft=QUICK[b.dataset.q];return ask()}
+  if(b.dataset.arq!=null){verArq[b.dataset.arq]=!verArq[b.dataset.arq];render();return}
+  if(b.dataset.aprovar){const f=S.forn.find(x=>x.id===b.dataset.aprovar);if(!f)return;
+    if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar aprovação';toast('Os outros orçamentos de '+catName(f.cat)+' vão para o arquivo.');return}
+    let n=0;for(const o of S.forn)if(o.id!==f.id&&o.cat===f.cat&&o.status!=='Arquivado'){o.statusAntes=o.status;o.status='Arquivado';const{id,...r}=o;queue('forn',id,r);n++}
+    patch('forn',f.id,{status:'Fechado',aprovado:today()});toast('Aprovado! '+(n?n+' outro(s) arquivado(s).':''));return}
+  if(b.dataset.desaprovar){patch('forn',b.dataset.desaprovar,{status:'Favorito'});toast('Aprovação desfeita. Os arquivados continuam no arquivo.');return}
+  if(b.dataset.desarq){patch('forn',b.dataset.desarq,{status:'Cotando'});return}
   if(b.id==='lgBtn')return entrar();
   if(b.id==='bkShare')return shareBackup();
   if(b.id==='bkCopy')return copy(backup(),'Código do backup copiado');
