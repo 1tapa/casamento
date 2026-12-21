@@ -1,0 +1,9 @@
+name = "casamento-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "casamento"
+database_id = "bc37d795-8134-41b4-9674-1d129dbe31b9"

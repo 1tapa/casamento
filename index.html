@@ -56,7 +56,7 @@ nav a[aria-current=page]{color:#f2ede4;border-color:#d6b67c;font-weight:600}
     <div class="count" id="hCount"><b>—</b><span>data a definir</span></div>
   </div>
   <div class="wrap"><nav id="nav" aria-label="Seções">
-    <a href="#painel">Painel</a><a href="#fornecedores">Fornecedores</a><a href="#orcamento">Orçamento</a><a href="#pagamentos">Pagamentos</a><a href="#datas">Datas</a><a href="#tarefas">Tarefas</a><a href="#assistente">Assistente</a><a href="#backup">Backup</a>
+    <a href="#painel">Painel</a><a href="#fornecedores">Fornecedores</a><a href="#orcamento">Orçamento</a><a href="#pagamentos">Pagamentos</a><a href="#datas">Datas</a><a href="#tarefas">Tarefas</a><a href="#assistente">Assistente</a><a href="#backup">Conta</a>
   </nav></div>
 </header>
 <div id="note"></div>
@@ -254,8 +254,8 @@ const F={
  cfg:['Dados do casamento','config',[['noivos','Iniciais ou nomes','text'],['data','Data oficial','date'],['local','Local','text'],['orcamento','Orçamento total (R$)','number'],['convidados','Convidados','number'],['criancas','Crianças','number'],['guardado','Já guardado (R$)','number']]]
 };
 let cur=null;
-function openForm(k,id){
-  const[t,,fields]=F[k];const o=k==='cfg'?S.cfg:(id?S[k].find(x=>x.id===id):{})||{};
+function openForm(k,id,pre){
+  const[t,,fields]=F[k];const o=pre||(k==='cfg'?S.cfg:(id?S[k].find(x=>x.id===id):{}))||{};$('#shF').querySelector('[type=submit]').hidden=false;
   cur={k,id:k==='cfg'?'main':id||null,o};$('#shDel').dataset.sure='';$('#shDel').textContent='Excluir';
   $('#shT').textContent=(id||k==='cfg'?'':'Novo: ')+t;$('#shDel').hidden=!id||k==='cfg';
   $('#shB').innerHTML=fields.map(([f,l,ty,req,opts])=>{const v=o[f]??(f==='cat'&&cat?cat:'');const n=`f_${f}`;
@@ -266,75 +266,178 @@ function openForm(k,id){
     return `<label>${l}<input id="${n}" type="${ty}" ${ty==='number'?'inputmode="decimal" step="any"':''} ${req?'required':''} value="${esc(v)}"></label>`}).join('');
   $('#sheet').classList.add('on');$('#shB').querySelector('input,select,textarea')?.focus();
 }
-const KEY='casamento-cl-v1',COLS=['cats','forn','pags','tars','datas'];
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d){S.cfg=d.cfg||{};for(const k of COLS)S[k]=Array.isArray(d[k])?d[k]:[];return true}}catch(e){}return false}
-function persist(){try{localStorage.setItem(KEY,JSON.stringify({v:1,salvo:new Date().toISOString(),cfg:S.cfg,...Object.fromEntries(COLS.map(k=>[k,S[k]]))}));return true}catch(e){toast('Não foi possível salvar neste aparelho.');return false}}
+const API='https://casamento-api.leonardo-bueno-de-lima.workers.dev';
+const KEY='casamento-cl-v2',AUTH_K='casamento-auth',COLS=['cats','forn','pags','tars','datas'];
+let auth=null,since=0,pend=[],syncing=false,flushing=false,estado='';
+try{auth=JSON.parse(localStorage.getItem(AUTH_K)||'null')}catch(e){}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d){S.cfg=d.cfg||{};for(const k of COLS)S[k]=Array.isArray(d[k])?d[k]:[];since=num(d.since);pend=Array.isArray(d.pend)?d.pend:[];return true}}catch(e){}return false}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify({v:2,salvo:new Date().toISOString(),since,pend,cfg:S.cfg,...Object.fromEntries(COLS.map(k=>[k,S[k]]))}));return true}catch(e){toast('Não foi possível salvar neste aparelho.');return false}}
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-function upsert(k,id,data){if(k==='cfg')S.cfg=data;else{const i=S[k].findIndex(x=>x.id===id);const o={...data,id:id||newId()};if(i>=0)S[k][i]=o;else S[k].push(o)}persist();render()}
-function patch(k,id,data){const o=S[k].find(x=>x.id===id);if(o){Object.assign(o,data);persist();render()}}
-function remove(k,id){S[k]=S[k].filter(x=>x.id!==id);persist();render()}
+const typing=()=>{const a=document.activeElement;return a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&$('#view').contains(a)};
+
+async function api(path,opt={}){
+  const r=await fetch(API+path,{...opt,headers:{'Content-Type':'application/json','Authorization':'Bearer '+(auth?.code||''),'X-Quem':encodeURIComponent(auth?.quem||''),...(opt.headers||{})}});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401)throw Object.assign(new Error(j.erro||'Código do casamento inválido.'),{auth:true});
+  if(!r.ok)throw new Error(j.erro||'Erro '+r.status);
+  return j;
+}
+function setEstado(t){if(estado===t)return;estado=t;const e=$('#syncSt');if(e){e.textContent=t;e.className=/offline|pendente/i.test(t)?'gold':''}}
+function applyItem(it){
+  if(it.col==='cfg'){if(!it.deleted)S.cfg={...(it.data||{})};return}
+  const a=S[it.col];if(!a)return;const i=a.findIndex(x=>x.id===it.id);
+  if(it.deleted){if(i>=0)a.splice(i,1)}else{const o={...(it.data||{}),id:it.id};if(i>=0)a[i]=o;else a.push(o)}
+}
+function queue(col,id,data,deleted){pend=pend.filter(p=>!(p.col===col&&p.id===id));pend.push({col,id,data:deleted?null:data,deleted:!!deleted});persist();flush()}
+async function flush(){
+  if(!auth||flushing||!pend.length)return;flushing=true;const lote=pend.slice(0,150);
+  try{await api('/itens',{method:'POST',body:JSON.stringify(lote)});pend=pend.filter(p=>!lote.includes(p));persist();setEstado('Sincronizado')}
+  catch(e){if(e.auth)logout('O código do casamento não vale mais. Entre de novo.');else setEstado('Offline · '+pend.length+' alteração(ões) pendente(s)')}
+  finally{flushing=false}
+  if(pend.length&&estado==='Sincronizado')flush();
+}
+async function pull(){
+  if(!auth||syncing)return;syncing=true;
+  try{await flush();const j=await api('/sync?since='+since);let ch=false;
+    for(const it of j.itens){since=Math.max(since,num(it.updated_at));if(pend.some(p=>p.col===it.col&&p.id===it.id))continue;applyItem(it);ch=true}
+    persist();setEstado(pend.length?'Enviando alterações…':'Sincronizado');if(ch&&!cur&&!typing())render();else if(ch)header()}
+  catch(e){if(e.auth)logout('O código do casamento não vale mais. Entre de novo.');else setEstado(pend.length?'Offline · '+pend.length+' alteração(ões) pendente(s)':'Offline · mostrando a última versão')}
+  finally{syncing=false}
+}
+function upsert(k,id,data){
+  if(k==='cfg'){S.cfg={...data};queue('cfg','main',S.cfg)}
+  else{id=id||newId();const o={...data,id};delete o.id;const i=S[k].findIndex(x=>x.id===id);if(i>=0)S[k][i]={...o,id};else S[k].push({...o,id});queue(k,id,o)}
+  render();return id;
+}
+function patch(k,id,data){const o=S[k].find(x=>x.id===id);if(!o)return;Object.assign(o,data);const{id:_,...r}=o;queue(k,id,r);render()}
+function remove(k,id){S[k]=S[k].filter(x=>x.id!==id);queue(k,id,null,true);render()}
+function logout(msg){auth=null;try{localStorage.removeItem(AUTH_K);localStorage.removeItem(KEY)}catch(e){}S.cfg={};for(const k of COLS)S[k]=[];since=0;pend=[];render();if(msg)toast(msg)}
+async function entrar(){
+  const code=$('#lgCode').value.trim().toLowerCase(),quem=$('#lgQuem').value.trim();
+  if(!code)return toast('Digite o código do casamento.');
+  const b=$('#lgBtn');b.disabled=true;b.textContent='Entrando…';
+  auth={code,quem};
+  try{const j=await api('/sync?since=0');S.cfg={};for(const k of COLS)S[k]=[];since=0;pend=[];
+    for(const it of j.itens){applyItem(it);since=Math.max(since,num(it.updated_at))}
+    localStorage.setItem(AUTH_K,JSON.stringify(auth));persist();setEstado('Sincronizado');location.hash='painel';render();toast('Bem-vindos!')}
+  catch(e){auth=null;toast(e.auth?'Código incorreto. Confira e tente de novo.':'Sem conexão. Tente de novo.');b.disabled=false;b.textContent='Entrar'}
+}
 
 const close=()=>{$('#sheet').classList.remove('on');cur=null};
 $('#shX').onclick=close;$('#sheet').onclick=e=>{if(e.target.id==='sheet')close()};
 addEventListener('keydown',e=>{if(e.key==='Escape'&&cur)close()});
-$('#shF').onsubmit=e=>{e.preventDefault();if(!cur)return;const{k,o}=cur;const d={...o};delete d.id;
+$('#shF').onsubmit=e=>{e.preventDefault();if(!cur)return;
+  if(cur.k==='pdf')return savePdf();
+  const{k,o}=cur;const d={...o};delete d.id;
   for(const[f,,ty]of F[k][2]){const el=$('#f_'+f);d[f]=ty==='check'?el.checked:ty==='number'?(el.value===''?null:Number(el.value)):el.value.trim()}
   if(k!=='cfg'&&!cur.id)d.criado=new Date().toISOString();
   upsert(k,k==='cfg'?null:cur.id,d);close();toast('Salvo');
 };
-$('#shDel').onclick=()=>{if(!cur?.id)return;if($('#shDel').dataset.sure!=='1'){$('#shDel').dataset.sure='1';$('#shDel').textContent='Confirmar exclusão';return}
+$('#shDel').onclick=()=>{if(!cur?.id||cur.k==='pdf')return;if($('#shDel').dataset.sure!=='1'){$('#shDel').dataset.sure='1';$('#shDel').textContent='Confirmar exclusão';return}
   remove(cur.k,cur.id);close();toast('Excluído')};
 
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.edit)return openForm(b.dataset.edit,b.dataset.new?null:b.dataset.id);
   if('cat' in b.dataset){cat=b.dataset.cat;render();return}
   if(b.dataset.oficial){const d=S.datas.find(x=>x.id===b.dataset.oficial);if(d){upsert('cfg',null,{...S.cfg,data:d.data,local:d.local||S.cfg.local||''});toast('Data oficial definida!')}}
+  if(b.dataset.q!=null){draft=QUICK[b.dataset.q];return ask()}
+  if(b.id==='lgBtn')return entrar();
   if(b.id==='bkShare')return shareBackup();
   if(b.id==='bkCopy')return copy(backup(),'Código do backup copiado');
   if(b.id==='bkImport')return importText($('#bkText').value);
-  if(b.id==='aiCopy')return copy('Estes são os dados atuais do nosso casamento. Analise como cerimonialista e contadora:\n\n'+contexto(),'Dados copiados. Cole na conversa com o Claude.');
+  if(b.id==='sair'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar: sair deste aparelho';return}return logout('Você saiu deste aparelho.')}
+  if(b.id==='chatLimpar'){chat.length=0;render()}
 });
 document.addEventListener('change',e=>{const i=e.target;
   if(i.dataset.pago)patch('pags',i.dataset.pago,{pago:i.checked});
   if(i.dataset.feito)patch('tars',i.dataset.feito,{feito:i.checked});
   if(i.dataset.gosto)patch('datas',i.dataset.id,{[i.dataset.gosto]:i.checked});
-  if(i.id==='bkFile'&&i.files[0])i.files[0].text().then(importText);
+  if(i.id==='bkFile'&&i.files[0])i.files[0].text().then(t=>importText(t));
+  if(i.id==='pdfIn'&&i.files[0]){lerPdf(i.files[0]);i.value=''}
 });
+document.addEventListener('input',e=>{if(e.target.id==='q')draft=e.target.value});
+document.addEventListener('submit',e=>{if(e.target.id==='ask'){e.preventDefault();ask()}if(e.target.id==='login'){e.preventDefault();entrar()}});
+document.addEventListener('keydown',e=>{if(e.target.id==='q'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask()}});
 
-const backup=()=>localStorage.getItem(KEY)||JSON.stringify({v:1,cfg:S.cfg,...Object.fromEntries(COLS.map(k=>[k,S[k]]))});
+// Backup
+const backup=()=>JSON.stringify({v:1,cfg:S.cfg,...Object.fromEntries(COLS.map(k=>[k,S[k]]))});
 async function copy(t,msg){try{await navigator.clipboard.writeText(t);toast(msg)}catch(e){$('#bkText')&&($('#bkText').value=t);toast('Não deu para copiar. O texto está na caixa abaixo.')}}
 async function shareBackup(){const name=`casamento-backup-${today()}.json`;const file=new File([backup()],name,{type:'application/json'});
   try{if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:'Backup do casamento'});return}}catch(e){if(e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove()}
 function parseBk(t){t=String(t||'').trim();try{return JSON.parse(t)}catch(e){}
   for(const u of [t,t.replace(/\\([{}\\])/g,'$1').replace(/\\\r?\n/g,'')]){const i=u.indexOf('{"'),j=u.lastIndexOf('}');if(i>=0&&j>i){try{return JSON.parse(u.slice(i,j+1))}catch(e){}}}return null}
-function importText(t,force){const d=parseBk(t);if(!d)return toast('Esse arquivo ou código não é um backup válido.');
-  if(!d||typeof d!=='object'||!COLS.some(k=>Array.isArray(d[k])))return toast('Esse arquivo não parece um backup do app.');
-  const b=$('#bkImport');if(!force&&b&&b.dataset.sure!=='1'&&(S.forn.length||S.cats.length)){b.dataset.sure='1';b.textContent='Confirmar: substituir tudo';$('#bkText').value=String(t);toast('Isso vai trocar os dados deste aparelho. Toque de novo para confirmar.');return}
-  S.cfg=d.cfg&&typeof d.cfg==='object'?d.cfg:{};for(const k of COLS)S[k]=Array.isArray(d[k])?d[k].filter(x=>x&&typeof x==='object').map(x=>({...x,id:String(x.id||newId())})):[];
-  persist();location.hash='painel';render();toast('Backup importado!')}
+function importText(t){const d=parseBk(t);if(!d||typeof d!=='object'||!COLS.some(k=>Array.isArray(d[k])))return toast('Esse arquivo ou código não é um backup válido.');
+  const b=$('#bkImport');if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar: substituir tudo';$('#bkText').value=String(t);toast('Isso troca os dados dos dois celulares. Toque de novo para confirmar.');return}
+  for(const k of COLS)for(const x of S[k])queue(k,x.id,null,true);
+  S.cfg=d.cfg&&typeof d.cfg==='object'?d.cfg:{};queue('cfg','main',S.cfg);
+  for(const k of COLS){S[k]=Array.isArray(d[k])?d[k].filter(x=>x&&typeof x==='object').map(x=>({...x,id:String(x.id||newId()).replace(/[^\w.-]/g,'').slice(0,64)||newId()})):[];for(const x of S[k]){const{id,...r}=x;queue(k,id,r)}}
+  location.hash='painel';render();toast('Backup importado!')}
 
-V.assistente=()=>`<h2>Assistente do casamento</h2>
-  <p class="mut" style="margin-top:0">A assistente cerimonialista e contadora fica na versão do app no Claude, que não tem custo extra.</p>
+// Assistente
+const chat=[];let chatBusy=false,draft='';
+const QUICK=['Analise nosso orçamento e diga onde estamos arriscando','Compare os fornecedores de cada categoria e recomende','O que devemos resolver nos próximos 30 dias?','Quanto precisamos guardar por mês e como?','Que perguntas ainda faltam fazer aos fornecedores?'];
+V.assistente=()=>`<div class="bar"><h2>Assistente do casamento</h2>${chat.length?'<button id="chatLimpar">Nova conversa</button>':''}</div>
+  <p class="mut" style="margin-top:0">Cerimonialista e contadora de vocês. Ela lê tudo o que está no app: fornecedores, orçamento, pagamentos, datas e tarefas.</p>
+  ${chat.length?'':`<div class="chips">${QUICK.map((q,i)=>`<button type="button" data-q="${i}">${esc(q)}</button>`).join('')}</div>`}
+  <div id="msgs">${chat.map(m=>`<div class="msg ${m.role==='user'?'u':'a'}">${esc(m.content)}</div>`).join('')}${chatBusy?'<div class="msg a mut">Pensando…</div>':''}</div>
+  <form id="ask" style="display:flex;gap:10px;margin-top:14px"><label for="q" style="position:absolute;left:-9999px">Pergunta</label>
+  <textarea id="q" rows="2" placeholder="Pergunte algo sobre o casamento…" style="flex:1;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px;resize:vertical">${esc(draft)}</textarea>
+  <button class="pri" type="submit" ${chatBusy?'disabled':''}>Enviar</button></form>`;
+async function ask(){const q=draft.trim();if(!q||chatBusy)return;
+  chat.push({role:'user',content:q});draft='';chatBusy=true;render();scrollTo(0,document.body.scrollHeight);
+  try{const j=await api('/ia',{method:'POST',body:JSON.stringify({mensagens:chat,contexto:contexto()})});chat.push({role:'assistant',content:String(j.texto||'').replace(/\*\*/g,'')})}
+  catch(e){chat.push({role:'assistant',content:e.auth?'O código do casamento não vale mais.':'Não consegui responder agora ('+e.message+'). Tente de novo.'})}
+  chatBusy=false;if(tab()==='assistente'){render();scrollTo(0,document.body.scrollHeight)}}
+
+// PDF
+const pdfBtn=()=>`<label class="btn pri">Ler orçamento em PDF<input type="file" id="pdfIn" accept="application/pdf,.pdf" style="position:absolute;left:-9999px;opacity:0"></label>`;
+const b64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>no(r.error);r.readAsDataURL(f)});
+async function lerPdf(f){
+  if(f.size>20e6)return toast('PDF grande demais. O limite é 20 MB.');
+  cur={k:'pdf',lendo:true};$('#shT').textContent='Lendo o orçamento…';$('#shDel').hidden=true;
+  $('#shB').innerHTML=`<p>A assistente está lendo <b>${esc(f.name)}</b> e fazendo as contas para ${num(S.cfg.convidados)||'os'} convidados.</p><p class="mut">Pode levar até 1 minuto. Deixe o app aberto.</p>`;
+  $('#shF').querySelector('[type=submit]').hidden=true;$('#sheet').classList.add('on');
+  try{const ctx=JSON.stringify({convidados:S.cfg.convidados,criancas:S.cfg.criancas,data:S.cfg.data||'março ou maio de 2028, a definir',cidade:S.cfg.local||'Curitiba',categorias:byOrd(S.cats).map(c=>({id:c.id,nome:c.nome,previsto:c.previsto}))});
+    const j=await api('/pdf',{method:'POST',body:JSON.stringify({pdf:await b64(f),nome:f.name,contexto:ctx})});
+    if(!cur||cur.k!=='pdf')return;revisarPdf(j.resultado||{},f.name)}
+  catch(e){if(cur?.k==='pdf'){$('#shT').textContent='Não deu para ler';$('#shB').innerHTML=`<p>${esc(e.auth?'O código do casamento não vale mais.':e.message)}</p><p class="mut">Confira a internet e tente de novo.</p>`}}
+}
+function revisarPdf(r,arq){
+  const catOk=S.cats.some(c=>c.id===r.categoria_id)?r.categoria_id:'';
+  const ops=(r.opcoes||[]).map(o=>`- ${o.nome}: ${o.valor}`).join('\n');
+  const obs=[r.conta_do_total&&'Conta: '+r.conta_do_total,ops&&'Opções:\n'+ops,r.nao_inclui&&'Não inclui: '+r.nao_inclui,r.validade&&'Validade: '+r.validade,'Lido do PDF '+arq].filter(Boolean).join('\n');
+  openForm('forn',null,{nome:r.nome||'',cat:catOk,valor:typeof r.valor_total==='number'?Math.round(r.valor_total):null,status:'Cotando',nota:'',contato:r.contato||'',inclui:r.inclui||'',obs});
+  cur.k='pdf';cur.r=r;$('#shT').textContent='Orçamento lido. Confira e salve';$('#shDel').hidden=true;$('#shF').querySelector('[type=submit]').hidden=false;
+  $('#shB').insertAdjacentHTML('afterbegin',r.analise?`<div class="alert info" style="white-space:pre-line">${esc(r.analise)}</div>`:'');
+  const pg=(r.pagamentos||[]).filter(p=>p&&p.descricao);
+  $('#shB').insertAdjacentHTML('beforeend',(pg.length?`<div><b style="font-size:15px">Lançar estes pagamentos</b>${pg.map((p,i)=>`<label class="chk" style="margin-top:8px"><input type="checkbox" id="pp${i}"><span>${esc(p.descricao)} · ${p.valor!=null?brl(p.valor):'sem valor'}${p.vencimento?' · '+esc(fd(p.vencimento)):''}</span></label>`).join('')}<p class="mut" style="font-size:13px;margin:6px 0 0">Só lance se for fechar. Dá para apagar depois.</p></div>`:'')+
+    ((r.perguntas||[]).length?`<div><label class="chk"><input type="checkbox" id="ppPerg" checked><span>Criar tarefa com as perguntas a fazer:</span></label><ul style="margin:6px 0 0;padding-left:20px;font-size:14px">${r.perguntas.map(q=>`<li>${esc(q)}</li>`).join('')}</ul></div>`:''));
+}
+function savePdf(){const r=cur.r||{};const d={};
+  for(const[f,,ty]of F.forn[2]){const el=$('#f_'+f);d[f]=ty==='check'?el.checked:ty==='number'?(el.value===''?null:Number(el.value)):el.value.trim()}
+  if(!d.nome)return toast('Coloque o nome do fornecedor.');d.criado=new Date().toISOString();
+  const id=upsert('forn',null,d);let np=0;
+  (r.pagamentos||[]).filter(p=>p&&p.descricao).forEach((p,i)=>{if($('#pp'+i)?.checked){upsert('pags',null,{desc:d.nome+': '+p.descricao,forn:id,valor:typeof p.valor==='number'?Math.round(p.valor*100)/100:null,venc:/^\d{4}-\d\d-\d\d$/.test(p.vencimento||'')?p.vencimento:'',pago:false});np++}});
+  if($('#ppPerg')?.checked&&(r.perguntas||[]).length)upsert('tars',null,{titulo:'Perguntar a '+d.nome+':\n- '+r.perguntas.join('\n- '),prazo:'',quem:'Os dois',feito:false});
+  close();cat=d.cat||'';location.hash='fornecedores';render();toast('Fornecedor salvo'+(np?' com '+np+' pagamento(s)':''));
+}
+
+V.backup=()=>`<h2>Conta e backup</h2>
+  <p class="mut" style="margin-top:0">Os dados sincronizam sozinhos entre os celulares que entraram com o código do casamento. ${auth?.quem?'Você está como <b>'+esc(auth.quem)+'</b>. ':''}Status: <span>${esc(estado||'—')}</span>.</p>
   <div class="grid2" style="margin-top:20px">
-  <div class="panel"><h3>Para ela analisar os dados deste celular</h3><ol style="padding-left:20px;margin:12px 0 18px"><li>Toque em <b>Copiar dados</b>.</li><li>Abra a conversa do casamento no app do Claude.</li><li>Cole e faça a sua pergunta.</li></ol>
-  <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="pri" id="aiCopy">Copiar dados</button><a class="btn" href="https://claude.ai/artifact/Lg1ad3e7dKtiEZALsvYixh" target="_blank" rel="noopener">Abrir a versão no Claude</a></div></div>
-  <div class="panel"><h3>Ideias de pergunta</h3><ul style="padding-left:20px;margin:12px 0">${['Analise nosso orçamento e diga onde estamos arriscando','Compare os fornecedores de cada categoria e recomende','O que devemos resolver nos próximos 30 dias?','Quanto precisamos guardar por mês e como?','Que perguntas ainda faltam fazer aos fornecedores?'].map(q=>`<li>${esc(q)}</li>`).join('')}</ul></div></div>`;
-V.backup=()=>{let salvo='';try{salvo=JSON.parse(localStorage.getItem(KEY)||'{}').salvo||''}catch(e){}
-  return `<h2>Backup e compartilhar</h2>
-  <p class="mut" style="margin-top:0">Os dados ficam só neste aparelho. Para passar para o celular da sua esposa ou trocar de iPhone, envie o backup e importe no outro aparelho.${salvo?' Última alteração: '+esc(new Date(salvo).toLocaleString('pt-BR'))+'.':''}</p>
-  <div class="grid2" style="margin-top:28px">
-  <div class="panel"><h3>Enviar backup</h3><p class="mut">Manda um arquivo pelo WhatsApp, AirDrop ou salva em Arquivos.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="pri" id="bkShare">Compartilhar arquivo</button><button id="bkCopy">Copiar código</button></div></div>
-  <div class="panel"><h3>Importar backup</h3><p class="mut">Substitui todos os dados deste aparelho pelos do backup.</p>
-  <label class="btn" style="display:inline-flex;align-items:center;margin-bottom:12px">Escolher arquivo<input type="file" id="bkFile" style="position:absolute;left:-9999px"></label>
-  <label for="bkText" class="mut" style="display:block;font-size:14px">Ou cole o código</label><textarea id="bkText" rows="4" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px"></textarea>
-  <button id="bkImport" style="margin-top:10px">Importar código</button></div></div>`};
+  <div class="panel"><h3>Cópia de segurança</h3><p class="mut">Guarde de vez em quando um arquivo com tudo.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="pri" id="bkShare">Compartilhar arquivo</button><button id="bkCopy">Copiar código</button></div></div>
+  <div class="panel"><h3>Restaurar backup</h3><p class="mut">Substitui os dados dos dois celulares pelos do backup.</p>
+  <label class="btn" style="display:inline-flex;align-items:center;margin-bottom:12px">Escolher arquivo<input type="file" id="bkFile" style="position:absolute;left:-9999px;opacity:0"></label>
+  <label for="bkText" class="mut" style="display:block;font-size:14px">Ou cole o código</label><textarea id="bkText" rows="3" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px"></textarea>
+  <button id="bkImport" style="margin-top:10px">Restaurar</button></div></div>
+  <div class="panel" style="margin-top:28px"><h3>Este aparelho</h3><p class="mut">Sair apaga os dados só deste celular. Eles continuam no outro e no servidor.</p><button id="sair">Sair deste aparelho</button></div>`;
 
 function contexto(){const k=calc(),strip=({id,criado,...r})=>r;
   return JSON.stringify({hoje:today(),casamento:S.cfg,resumo:{orcamento:k.orc,previstoMaisContratado:k.comprometido,fechado:k.contratado,pago:k.pago,aPagarAgendado:k.aPagar,jaGuardado:k.guard,faltaJuntar:k.falta,porMesAteData:k.porMes&&Math.round(k.porMes)},
   categorias:byOrd(S.cats).map(c=>({nome:c.nome,previsto:c.previsto,contratado:sum(k.fech.filter(f=>f.cat===c.id),f=>f.valor)})),
   fornecedores:S.forn.map(f=>{const{cat:_,...r}=strip(f);return{...r,categoria:catName(f.cat)}}),pagamentos:S.pags.map(p=>{const{forn:_,...r}=strip(p);return{...r,fornecedor:S.forn.find(f=>f.id===p.forn)?.nome}}),
-  datas:S.datas.map(strip),tarefas:S.tars.map(strip)},null,1)}
+  datas:S.datas.map(strip),tarefas:S.tars.map(strip)})}
 
 function header(){
   const c=S.cfg;$('#hNames').textContent=c.noivos||'C & L';
@@ -344,12 +447,23 @@ function header(){
 function tab(){const t=(location.hash||'#painel').slice(1);return V[t]?t:'painel'}
 function render(){
   header();const t=tab();
+  $('#nav').hidden=!auth;
   for(const a of document.querySelectorAll('nav a')){if(a.hash==='#'+t)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}
-  const empty=!S.cats.length&&!S.forn.length&&t==='painel';
-  $('#view').innerHTML=empty?`<div class="empty" style="text-align:left"><h2 style="color:var(--ink)">Bem-vindos</h2><p>Para começar com todo o planejamento que já fizemos, cole o código do backup na aba Backup.</p><p><a class="btn pri" href="#backup">Colar o código</a></p><p>Ou comece do zero: <button data-edit="cfg">Dados do casamento</button></p></div>`:V[t]();
+  if(!auth){$('#view').innerHTML=`<form id="login" class="empty" style="text-align:left;max-width:520px;margin:0 auto;display:grid;gap:14px"><h2 style="color:var(--ink)">Bem-vindos</h2><p style="margin:0">Digite o código do casamento. É o mesmo nos dois celulares, e tudo o que um mudar aparece no outro.</p>
+    <label style="display:grid;gap:4px;font-size:14px">Código do casamento<input id="lgCode" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" style="font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px;color:var(--ink)"></label>
+    <label style="display:grid;gap:4px;font-size:14px">Seu nome<input id="lgQuem" autocomplete="given-name" placeholder="Ex.: Leo" style="font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px;color:var(--ink)"></label>
+    <button class="pri" id="lgBtn" type="button">Entrar</button></form>`;return}
+  const html=V[t]();
+  $('#view').innerHTML=t==='fornecedores'?html.replace('<button class="pri" data-edit="forn" data-new="1">Adicionar fornecedor</button>','<span style="display:flex;gap:10px;flex-wrap:wrap">'+pdfBtn()+'<button data-edit="forn" data-new="1">Adicionar fornecedor</button></span>'):t==='painel'?html.replace('<button data-edit="cfg">Ajustar dados do casamento</button>','<span style="display:flex;gap:10px;flex-wrap:wrap">'+pdfBtn()+'<button data-edit="cfg">Ajustar dados</button></span>'):html;
+  const st=$('#syncSt');if(st)st.textContent=estado;
 }
 addEventListener('hashchange',()=>{render();scrollTo(0,0)});
+$('#hSub').insertAdjacentHTML('afterend','<div id="syncSt" style="font-size:13px;color:#cfc6b8;margin-top:4px"></div>');
 load();render();
+if(auth){pull();setInterval(()=>{if(document.visibilityState==='visible')pull()},4000);}
+else{const t=setInterval(()=>{if(auth){clearInterval(t);setInterval(()=>{if(document.visibilityState==='visible')pull()},4000)}},1000)}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
+addEventListener('online',()=>pull());
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
 }
