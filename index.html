@@ -72,7 +72,7 @@ main.wrap{padding:28px 16px 64px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}
 .panel{border-top:2px solid var(--ink);padding-top:14px}
 .row{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
-.row>div:first-child{flex:1}
+.row>div:first-child,.row>label{flex:1}.row>span{flex:none}
 .track{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:6px}
 .fill{height:100%;background:var(--gold)}.fill.over{background:var(--bad)}
 .alert{padding:10px 14px;border-radius:10px;background:light-dark(#fbeeee,#3b1d1b);margin-bottom:8px;font-size:15px}
@@ -127,7 +127,7 @@ td button{min-height:36px;padding:0 10px}
 <script>
 {
 const S={cfg:{},cats:[],forn:[],pags:[],tars:[],datas:[]};
-const STATUS=['Cotando','Favorito','Fechado','Descartado','Arquivado'],LBL={Fechado:'Aprovado'},lbl=x=>LBL[x]||x;let verArq={};
+const STATUS=['Cotando','Favorito','Fechado','Descartado','Arquivado'],LBL={Fechado:'Aprovado'},lbl=x=>LBL[x]||x;let verArq={};const FORMAS=['','Pix','Boleto','Cartão de crédito','Transferência','Dinheiro'];
 let cat='';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -201,7 +201,7 @@ fornecedores(){
       ${dif!=null?`<span style="font-size:13px" class="${dif>0?'bad':'ok'}">${dif>0?brl(dif)+' acima':brl(-dif)+' abaixo'} do previsto</span>`:''}
       ${f.nota?`<span aria-label="Nota ${esc(f.nota)} de 5" class="gold">${'★'.repeat(num(f.nota))}${'☆'.repeat(5-num(f.nota))}</span>`:''}
       ${f.contato?`<p class="mut">${esc(f.contato)}</p>`:''}${f.inclui?`<p><b>Inclui:</b> ${esc(f.inclui)}</p>`:''}${f.obs?`<p class="mut">${esc(f.obs)}</p>`:''}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto"><button data-edit="forn" data-id="${esc(f.id)}">Editar</button>${f.status==='Fechado'?`<button data-desaprovar="${esc(f.id)}">Desfazer aprovação</button>`:f.status==='Arquivado'?`<button data-desarq="${esc(f.id)}">Desarquivar</button>`:`<button class="pri" data-aprovar="${esc(f.id)}">Aprovar orçamento</button>`}</div></div>`}).join('')}</div>`}).join('');
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto"><button data-edit="forn" data-id="${esc(f.id)}">Editar</button>${f.status==='Fechado'?`<button class="pri" data-plano="${esc(f.id)}">Lançar pagamentos</button><button data-desaprovar="${esc(f.id)}">Desfazer aprovação</button>`:f.status==='Arquivado'?`<button data-desarq="${esc(f.id)}">Desarquivar</button>`:`<button class="pri" data-aprovar="${esc(f.id)}">Aprovar orçamento</button>`}</div></div>`}).join('')}</div>`}).join('');
   return `<div class="bar"><h2>Fornecedores</h2><button class="pri" data-edit="forn" data-new="1">Adicionar fornecedor</button></div><div class="chips">${chips}</div>${groups||'<div class="empty">Nenhum fornecedor cadastrado ainda.</div>'}`;
 },
 orcamento(){
@@ -217,7 +217,7 @@ orcamento(){
 },
 pagamentos(){
   const k=calc(),s=[...S.pags].sort((a,b)=>String(a.venc||'9').localeCompare(b.venc||'9'));
-  const item=p=>{const d=dd(p.venc);return `<div class="row"><label class="chk"><input type="checkbox" data-pago="${esc(p.id)}" ${p.pago?'checked':''} aria-label="Pago"><span class="${p.pago?'done':''}">${esc(p.desc)}<span class="mut" style="display:block;font-size:14px">${fd(p.venc)}${p.forn?' · '+esc(S.forn.find(f=>f.id===p.forn)?.nome||''):''}${!p.pago&&d!=null&&d<0?' · <b class="bad">atrasado</b>':!p.pago&&d!=null&&d<=30?' · <b class="gold">em '+d+' dias</b>':''}</span></span></label><span style="display:flex;gap:8px;align-items:center"><b>${brl(p.valor)}</b><button data-edit="pags" data-id="${esc(p.id)}" style="min-height:36px">Editar</button></span></div>`};
+  const item=p=>{const d=dd(p.venc);return `<div class="row"><label class="chk"><input type="checkbox" data-pago="${esc(p.id)}" ${p.pago?'checked':''} aria-label="Pago"><span class="${p.pago?'done':''}">${esc(p.desc)}<span class="mut" style="display:block;font-size:14px">${fd(p.venc)}${p.forma?' · '+esc(p.forma):''}${p.forn?' · '+esc(S.forn.find(f=>f.id===p.forn)?.nome||''):''}${!p.pago&&d!=null&&d<0?' · <b class="bad">atrasado</b>':!p.pago&&d!=null&&d<=30?' · <b class="gold">'+(d?'em '+d+' dias':'vence hoje')+'</b>':''}</span></span></label><span style="display:flex;gap:8px;align-items:center"><b>${brl(p.valor)}</b><button data-edit="pags" data-id="${esc(p.id)}" style="min-height:36px">Editar</button></span></div>`};
   const pend=s.filter(p=>!p.pago),pg=s.filter(p=>p.pago);
   const m={};for(const p of pend){const d=pd(p.venc);const key=d?`${d.getFullYear()}-${pad(d.getMonth()+1)}`:'Sem data';m[key]=(m[key]||0)+num(p.valor)}
   const mx=Math.max(1,...Object.values(m));
@@ -249,7 +249,7 @@ tarefas(){
 const F={
  forn:['Fornecedor','fornecedores',[['nome','Nome','text',1],['cat','Categoria','cat'],['valor','Valor total (R$)','number'],['status','Situação','select',STATUS],['nota','Nota de vocês','select',['','1','2','3','4','5']],['contato','Contato','text'],['inclui','O que inclui','textarea'],['obs','Observações e dúvidas','textarea']]],
  cats:['Categoria','categorias',[['nome','Nome','text',1],['previsto','Valor previsto (R$)','number'],['ordem','Ordem na lista','number']]],
- pags:['Pagamento','pagamentos',[['desc','Descrição','text',1],['forn','Fornecedor','forn'],['valor','Valor (R$)','number'],['venc','Vencimento','date'],['pago','Já está pago','check']]],
+ pags:['Pagamento','pagamentos',[['desc','Descrição','text',1],['forn','Fornecedor','forn'],['valor','Valor (R$)','number'],['venc','Vencimento','date'],['forma','Forma de pagamento','select',FORMAS],['pago','Já está pago','check']]],
  tars:['Tarefa','tarefas',[['titulo','Tarefa','text',1],['prazo','Prazo','date'],['quem','Responsável','select',['Os dois','Ele','Ela','Assessoria']],['feito','Já feita','check']]],
  datas:['Data','datas',[['data','Data','date',1],['local','Local','text'],['custo','Custo de locação (R$)','number'],['pros','A favor','textarea'],['contras','Contra','textarea'],['ele','Ele gosta','check'],['ela','Ela gosta','check']]],
  cfg:['Dados do casamento','config',[['noivos','Iniciais ou nomes','text'],['data','Data oficial','date'],['local','Local','text'],['orcamento','Orçamento total (R$)','number'],['convidados','Convidados','number'],['criancas','Crianças','number'],['guardado','Já guardado (R$)','number']]]
@@ -329,12 +329,13 @@ $('#shX').onclick=close;$('#sheet').onclick=e=>{if(e.target.id==='sheet')close()
 addEventListener('keydown',e=>{if(e.key==='Escape'&&cur)close()});
 $('#shF').onsubmit=e=>{e.preventDefault();if(!cur)return;
   if(cur.k==='pdf')return savePdf();
+  if(cur.k==='plano')return savePlano();
   const{k,o}=cur;const d={...o};delete d.id;
   for(const[f,,ty]of F[k][2]){const el=$('#f_'+f);d[f]=ty==='check'?el.checked:ty==='number'?(el.value===''?null:Number(el.value)):el.value.trim()}
   if(k!=='cfg'&&!cur.id)d.criado=new Date().toISOString();
   upsert(k,k==='cfg'?null:cur.id,d);close();toast('Salvo');
 };
-$('#shDel').onclick=()=>{if(!cur?.id||cur.k==='pdf')return;if($('#shDel').dataset.sure!=='1'){$('#shDel').dataset.sure='1';$('#shDel').textContent='Confirmar exclusão';return}
+$('#shDel').onclick=()=>{if(!cur?.id||cur.k==='pdf'||cur.k==='plano')return;if($('#shDel').dataset.sure!=='1'){$('#shDel').dataset.sure='1';$('#shDel').textContent='Confirmar exclusão';return}
   remove(cur.k,cur.id);close();toast('Excluído')};
 
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
@@ -342,6 +343,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if('cat' in b.dataset){cat=b.dataset.cat;render();return}
   if(b.dataset.oficial){const d=S.datas.find(x=>x.id===b.dataset.oficial);if(d){upsert('cfg',null,{...S.cfg,data:d.data,local:d.local||S.cfg.local||''});toast('Data oficial definida!')}}
   if(b.dataset.q!=null){draft=QUICK[b.dataset.q];return ask()}
+  if(b.dataset.plano!=null)return openPlano(b.dataset.plano);
   if(b.dataset.arq!=null){verArq[b.dataset.arq]=!verArq[b.dataset.arq];render();return}
   if(b.dataset.aprovar){const f=S.forn.find(x=>x.id===b.dataset.aprovar);if(!f)return;
     if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Confirmar aprovação';toast('Os outros orçamentos de '+catName(f.cat)+' vão para o arquivo.');return}
@@ -366,6 +368,45 @@ document.addEventListener('change',e=>{const i=e.target;
 document.addEventListener('input',e=>{if(e.target.id==='q')draft=e.target.value});
 document.addEventListener('submit',e=>{if(e.target.id==='ask'){e.preventDefault();ask()}if(e.target.id==='login'){e.preventDefault();entrar()}});
 document.addEventListener('keydown',e=>{if(e.target.id==='q'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask()}});
+
+function addMes(s,n){const d=pd(s)||pd(today());const day=d.getDate();const r=new Date(d.getFullYear(),d.getMonth()+n,1);const last=new Date(r.getFullYear(),r.getMonth()+1,0).getDate();r.setDate(Math.min(day,last));return `${r.getFullYear()}-${pad(r.getMonth()+1)}-${pad(r.getDate())}`}
+function openPlano(fid){
+  const fs=S.forn.filter(x=>x.status!=='Arquivado'&&x.status!=='Descartado').sort((a,b)=>(a.status==='Fechado'?0:1)-(b.status==='Fechado'?0:1)||String(a.nome).localeCompare(b.nome));
+  if(!fs.length)return toast('Cadastre um fornecedor primeiro.');
+  const f=S.forn.find(x=>x.id===fid)||fs[0];
+  cur={k:'plano'};$('#shT').textContent='Plano de pagamento';$('#shDel').hidden=true;$('#shF').querySelector('[type=submit]').hidden=false;
+  const inp=(id,l,t,v,ex='')=>`<label>${l}<input id="${id}" type="${t}" value="${esc(v)}" ${ex}></label>`;
+  $('#shB').innerHTML=`<label>Fornecedor<select id="plF">${fs.map(x=>`<option value="${esc(x.id)}" ${x.id===f.id?'selected':''}>${esc(x.nome)}${x.status==='Fechado'?' (aprovado)':''}</option>`).join('')}</select></label>
+  ${inp('plT','Valor total (R$)','number',f.valor??'','inputmode="decimal" step="any"')}
+  <label>Forma de pagamento<select id="plM">${FORMAS.filter(Boolean).map(x=>`<option>${x}</option>`).join('')}</select></label>
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${inp('plE','Entrada (%)','number',30,'inputmode="decimal" step="any" min="0" max="100"')}${inp('plED','Data da entrada','date',today())}</div>
+  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">${inp('plN','Nº de parcelas','number',6,'inputmode="numeric" min="0" max="48"')}${inp('plPD','1ª parcela','date',addMes(today(),1))}</div>
+  <label class="chk"><input type="checkbox" id="plPago">A entrada já foi paga</label>
+  <div id="plPrev"></div>`;
+  $('#sheet').classList.add('on');prevPlano();
+}
+function calcPlano(){
+  const T=num($('#plT').value),pe=Math.min(100,Math.max(0,num($('#plE').value))),n=Math.max(0,Math.min(48,Math.round(num($('#plN').value))));
+  const ent=Math.round(T*pe)/100,rest=Math.round((T-ent)*100)/100,par=n?Math.floor(rest/n*100)/100:0,out=[];
+  if(ent>0)out.push({desc:pe>=100?'pagamento à vista':'entrada ('+String(pe).replace('.',',')+'%)',valor:ent,venc:$('#plED').value,ent:true});
+  for(let i=0;i<n&&rest>0;i++)out.push({desc:`parcela ${i+1} de ${n}`,valor:i===n-1?Math.round((rest-par*(n-1))*100)/100:par,venc:addMes($('#plPD').value,i)});
+  if(!n&&rest>0)out.push({desc:'saldo',valor:rest,venc:$('#plPD').value});
+  return out;
+}
+function prevPlano(){
+  const it=calcPlano(),fid=$('#plF').value,ja=S.pags.filter(p=>p.forn===fid);
+  $('#plPrev').innerHTML=(ja.length?`<div class="alert">Este fornecedor já tem ${ja.length} pagamento(s) lançado(s), somando ${brl(sum(ja,p=>p.valor))}. Apague os antigos se for substituir.</div>`:'')+
+  (it.length?`<div style="border-top:1px solid var(--line)">${it.map(x=>`<div class="row" style="padding:8px 0;font-size:15px"><div>${esc(x.desc)}<div class="mut" style="font-size:13px">${esc(fd(x.venc))}</div></div><b>${x.valor.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</b></div>`).join('')}<div class="row" style="padding:8px 0"><div><b>Total</b></div><b>${sum(it,x=>x.valor).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</b></div></div>`:'<p class="mut">Coloque o valor total para ver as parcelas.</p>');
+}
+function savePlano(){
+  const f=S.forn.find(x=>x.id===$('#plF').value),it=calcPlano(),forma=$('#plM').value,pg=$('#plPago').checked;
+  if(!f||!it.length)return toast('Coloque o valor total.');
+  if(num($('#plT').value)!==num(f.valor)&&!f.valor)patch('forn',f.id,{valor:num($('#plT').value)});
+  for(const x of it)upsert('pags',null,{desc:f.nome+': '+x.desc,forn:f.id,valor:x.valor,venc:x.venc,pago:!!(x.ent&&pg),forma});
+  close();location.hash='pagamentos';render();toast(it.length+' pagamento(s) lançado(s)');
+}
+document.addEventListener('input',e=>{if(cur?.k==='plano'&&$('#sheet').contains(e.target))prevPlano()});
+document.addEventListener('change',e=>{if(cur?.k!=='plano')return;if(e.target.id==='plF'){const f=S.forn.find(x=>x.id===e.target.value);$('#plT').value=f?.valor??''}if($('#sheet').contains(e.target))prevPlano()});
 
 // Backup
 const backup=()=>JSON.stringify({v:1,cfg:S.cfg,...Object.fromEntries(COLS.map(k=>[k,S[k]]))});
@@ -462,7 +503,7 @@ function render(){
     <label style="display:grid;gap:4px;font-size:14px">Seu nome<input id="lgQuem" autocomplete="given-name" placeholder="Ex.: Leo" style="font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px;color:var(--ink)"></label>
     <button class="pri" id="lgBtn" type="button">Entrar</button></form>`;return}
   const html=V[t]();
-  $('#view').innerHTML=t==='fornecedores'?html.replace('<button class="pri" data-edit="forn" data-new="1">Adicionar fornecedor</button>','<span style="display:flex;gap:10px;flex-wrap:wrap">'+pdfBtn()+'<button data-edit="forn" data-new="1">Adicionar fornecedor</button></span>'):t==='painel'?html.replace('<button data-edit="cfg">Ajustar dados do casamento</button>','<span style="display:flex;gap:10px;flex-wrap:wrap">'+pdfBtn()+'<button data-edit="cfg">Ajustar dados</button></span>'):html;
+  $('#view').innerHTML=t==='fornecedores'?html.replace('<button class="pri" data-edit="forn" data-new="1">Adicionar fornecedor</button>','<span style="display:flex;gap:10px;flex-wrap:wrap">'+pdfBtn()+'<button data-edit="forn" data-new="1">Adicionar fornecedor</button></span>'):t==='pagamentos'?html.replace('<button class="pri" data-edit="pags" data-new="1">Adicionar pagamento</button>','<span style="display:flex;gap:10px;flex-wrap:wrap"><button class="pri" data-plano="">Plano de pagamento</button><button data-edit="pags" data-new="1">Pagamento avulso</button></span>'):t==='painel'?html.replace('<button data-edit="cfg">Ajustar dados do casamento</button>','<span style="display:flex;gap:10px;flex-wrap:wrap">'+pdfBtn()+'<button data-edit="cfg">Ajustar dados</button></span>'):html;
   const st=$('#syncSt');if(st)st.textContent=estado;
 }
 addEventListener('hashchange',()=>{render();scrollTo(0,0)});
