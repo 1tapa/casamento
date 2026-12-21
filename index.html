@@ -324,7 +324,7 @@ V.backup=()=>{let salvo='';try{salvo=JSON.parse(localStorage.getItem(KEY)||'{}')
   <div class="grid2" style="margin-top:20px">
   <div class="panel"><h3>Enviar backup</h3><p class="mut">Manda um arquivo pelo WhatsApp, AirDrop ou salva em Arquivos.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="pri" id="bkShare">Compartilhar arquivo</button><button id="bkCopy">Copiar código</button></div></div>
   <div class="panel"><h3>Importar backup</h3><p class="mut">Substitui todos os dados deste aparelho pelos do backup.</p>
-  <label class="btn" style="display:inline-flex;align-items:center;margin-bottom:12px">Escolher arquivo<input type="file" id="bkFile" accept="application/json,.json,text/plain" style="position:absolute;left:-9999px"></label>
+  <label class="btn" style="display:inline-flex;align-items:center;margin-bottom:12px">Escolher arquivo<input type="file" id="bkFile" style="position:absolute;left:-9999px"></label>
   <label for="bkText" class="mut" style="display:block;font-size:14px">Ou cole o código</label><textarea id="bkText" rows="4" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px"></textarea>
   <button id="bkImport" style="margin-top:10px">Importar código</button></div></div>`};
 
