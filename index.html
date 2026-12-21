@@ -306,9 +306,11 @@ async function copy(t,msg){try{await navigator.clipboard.writeText(t);toast(msg)
 async function shareBackup(){const name=`casamento-backup-${today()}.json`;const file=new File([backup()],name,{type:'application/json'});
   try{if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:'Backup do casamento'});return}}catch(e){if(e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove()}
-function importText(t){let d;try{d=JSON.parse(String(t).trim())}catch(e){return toast('Esse arquivo ou código não é um backup válido.')}
+function parseBk(t){t=String(t||'').trim();try{return JSON.parse(t)}catch(e){}
+  for(const u of [t,t.replace(/\\([{}\\])/g,'$1').replace(/\\\r?\n/g,'')]){const i=u.indexOf('{"'),j=u.lastIndexOf('}');if(i>=0&&j>i){try{return JSON.parse(u.slice(i,j+1))}catch(e){}}}return null}
+function importText(t,force){const d=parseBk(t);if(!d)return toast('Esse arquivo ou código não é um backup válido.');
   if(!d||typeof d!=='object'||!COLS.some(k=>Array.isArray(d[k])))return toast('Esse arquivo não parece um backup do app.');
-  const b=$('#bkImport');if(b.dataset.sure!=='1'&&(S.forn.length||S.cats.length)){b.dataset.sure='1';b.textContent='Confirmar: substituir tudo';$('#bkText').value=String(t);toast('Isso vai trocar os dados deste aparelho. Toque de novo para confirmar.');return}
+  const b=$('#bkImport');if(!force&&b&&b.dataset.sure!=='1'&&(S.forn.length||S.cats.length)){b.dataset.sure='1';b.textContent='Confirmar: substituir tudo';$('#bkText').value=String(t);toast('Isso vai trocar os dados deste aparelho. Toque de novo para confirmar.');return}
   S.cfg=d.cfg&&typeof d.cfg==='object'?d.cfg:{};for(const k of COLS)S[k]=Array.isArray(d[k])?d[k].filter(x=>x&&typeof x==='object').map(x=>({...x,id:String(x.id||newId())})):[];
   persist();location.hash='painel';render();toast('Backup importado!')}
 
@@ -321,7 +323,7 @@ V.assistente=()=>`<h2>Assistente do casamento</h2>
 V.backup=()=>{let salvo='';try{salvo=JSON.parse(localStorage.getItem(KEY)||'{}').salvo||''}catch(e){}
   return `<h2>Backup e compartilhar</h2>
   <p class="mut" style="margin-top:0">Os dados ficam só neste aparelho. Para passar para o celular da sua esposa ou trocar de iPhone, envie o backup e importe no outro aparelho.${salvo?' Última alteração: '+esc(new Date(salvo).toLocaleString('pt-BR'))+'.':''}</p>
-  <div class="grid2" style="margin-top:20px">
+  <div class="grid2" style="margin-top:28px">
   <div class="panel"><h3>Enviar backup</h3><p class="mut">Manda um arquivo pelo WhatsApp, AirDrop ou salva em Arquivos.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="pri" id="bkShare">Compartilhar arquivo</button><button id="bkCopy">Copiar código</button></div></div>
   <div class="panel"><h3>Importar backup</h3><p class="mut">Substitui todos os dados deste aparelho pelos do backup.</p>
   <label class="btn" style="display:inline-flex;align-items:center;margin-bottom:12px">Escolher arquivo<input type="file" id="bkFile" style="position:absolute;left:-9999px"></label>
@@ -344,7 +346,7 @@ function render(){
   header();const t=tab();
   for(const a of document.querySelectorAll('nav a')){if(a.hash==='#'+t)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}
   const empty=!S.cats.length&&!S.forn.length&&t==='painel';
-  $('#view').innerHTML=empty?`<div class="empty" style="text-align:left"><h2 style="color:var(--ink)">Bem-vindos</h2><p>Para começar com todo o planejamento que já fizemos, importe o arquivo de backup que veio junto com o app.</p><p><a class="btn pri" href="#backup">Importar backup</a></p><p>Ou comece do zero: <button data-edit="cfg">Dados do casamento</button></p></div>`:V[t]();
+  $('#view').innerHTML=empty?`<div class="empty" style="text-align:left"><h2 style="color:var(--ink)">Bem-vindos</h2><p>Para começar com todo o planejamento que já fizemos, cole o código do backup na aba Backup.</p><p><a class="btn pri" href="#backup">Colar o código</a></p><p>Ou comece do zero: <button data-edit="cfg">Dados do casamento</button></p></div>`:V[t]();
 }
 addEventListener('hashchange',()=>{render();scrollTo(0,0)});
 load();render();
